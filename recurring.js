@@ -1,4 +1,4 @@
-// Son guncelleme: 2026-11-29 14:03
+// Son guncelleme: 2026-11-30 16:44
 // Tekrarlayan tavsiyeler: 67 kombinasyon
 const BKU_RECURRING = [
   {
