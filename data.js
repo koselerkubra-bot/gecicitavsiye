@@ -1,5 +1,5 @@
-// Son guncelleme: 2026-11-30 16:44
-// Toplam: 50 eslesme
+// Son guncelleme: 2026-12-01 23:39
+// Toplam: 49 eslesme
 const BKU_DATA = [
   {
     "urun": "IMPERATOR 25 EC",
@@ -182,20 +182,6 @@ const BKU_DATA = [
     "grup": "Fungisit",
     "gecerlilik": "2027-02-28",
     "aciklama": "*Fitotoksik etkilerin gözlemlenmesi için öncelikle küçük bir alanda veya az sayıda bitki üzerinde deneyiniz! **Süs bitkileri yetiştiriciliği amacı dışında yapılan her türlü yetiştiricilik faaliyeti için (Gıda, Kozmetik, Eczacılık vb.) çizelgede önerilen aktif maddeleri içeren bitki koruma ürünleri kesinlikle kullanılmamalıdır. Bu nedenle PHI ve MRL belirlenmemiştir. Ancak, uygulayıcı maruziyeti açısından etikette yer alan güvenlik önlemlerine uyulmalıdır."
-  },
-  {
-    "urun": "MAXİM XL 035 FS",
-    "form": "FS",
-    "aktif": "25 g/l Fludioxonil + 10 g/l Metalaxyl-m",
-    "bitki": "MERCİMEK",
-    "zararli": "Fide kök çürüklüğü (Çökerten)",
-    "zararliLat": "Rhizoctonia solani, Fusarium spp., Pythium spp",
-    "phi": "-",
-    "doz": "200 ml /100 kg tohum",
-    "mrl": "Fludioxonil: 0,4, Metalaxyl-m: 0,01*",
-    "grup": "Fungisit",
-    "gecerlilik": "2026-11-30",
-    "aciklama": "Kışlık ekim"
   },
   {
     "urun": "APRIN XL 350 ES",
