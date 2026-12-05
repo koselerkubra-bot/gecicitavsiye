@@ -1,4 +1,4 @@
-// Son guncelleme: 2026-12-04 05:50
+// Son guncelleme: 2026-12-05 14:09
 // Toplam: 49 eslesme
 const BKU_DATA = [
   {
