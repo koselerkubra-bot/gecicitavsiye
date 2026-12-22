@@ -2,11 +2,20 @@
 BKU Gecici Tavsiye - Syngenta Canli Eslestirme v4
 PHI/Doz/MRL scraping iyilestirildi
 """
+import argparse
+import os
 import requests, pandas as pd, json, time, glob, sys, re
 from requests.adapters import HTTPAdapter
+from requests.exceptions import ConnectionError, ReadTimeout, SSLError, Timeout
 from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 from datetime import datetime
+
+BKU_INDEX = "https://bku.tarimorman.gov.tr/BKUGeciciTavsiyeAlanlar/GeciciTavsiyeIndeks"
+BKU_API = "https://bku.tarimorman.gov.tr/BKUGeciciTavsiyeAlanlar/DataTableGetir"
+# (connect_timeout, read_timeout) — bku.tarimorman.gov.tr bazen yavas; ayri timeout daha anlamlı
+DEFAULT_TIMEOUT = (30, 180)
+PAGE_SIZE = 100
 
 FORM_MAP = {
     "EC (Em\u00fclsiye Olabilen Konsantre)": "EC",
@@ -24,7 +33,14 @@ FORM_MAP = {
 
 def create_session():
     s = requests.Session()
-    retry = Retry(total=5, backoff_factor=3, status_forcelist=[500, 502, 503, 504])
+    retry = Retry(
+        total=8,
+        connect=8,
+        read=8,
+        backoff_factor=2,
+        status_forcelist=[500, 502, 503, 504],
+        allowed_methods=["GET", "POST", "HEAD"],
+    )
     adapter = HTTPAdapter(max_retries=retry)
     s.mount("https://", adapter)
     s.mount("http://", adapter)
@@ -33,9 +49,55 @@ def create_session():
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.01",
         "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
         "X-Requested-With": "XMLHttpRequest",
-        "Referer": "https://bku.tarimorman.gov.tr/BKUGeciciTavsiyeAlanlar/GeciciTavsiyeIndeks",
+        "Referer": BKU_INDEX,
     })
     return s
+
+
+def request_with_retries(session, method, url, *, max_attempts=6, pause=(20, 40, 60, 90, 120), **kwargs):
+    """urllib3 Retry SSL/handshake hatalarinda yetmez; manuel yeniden dene."""
+    if "timeout" not in kwargs:
+        kwargs["timeout"] = DEFAULT_TIMEOUT
+    last_err = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            return session.request(method, url, **kwargs)
+        except (ConnectionError, ReadTimeout, SSLError, Timeout, TimeoutError) as e:
+            last_err = e
+            print(f"  Baglanti denemesi {attempt}/{max_attempts} basarisiz: {e}")
+            if attempt < max_attempts:
+                wait = pause[min(attempt - 1, len(pause) - 1)]
+                time.sleep(wait)
+    raise last_err
+
+
+def _datatable_params(draw, start, length):
+    params = {
+        "draw": str(draw),
+        "start": str(start),
+        "length": str(length),
+        "search[value]": "",
+        "search[regex]": "false",
+        "param1": "[]",
+        "order[0][column]": "6",
+        "order[0][dir]": "desc",
+        "columns[0][data]": "bitkiAdi",
+        "columns[1][data]": "zararliAdi",
+        "columns[2][data]": "durumu",
+        "columns[3][data]": "aktifMaddeAdi",
+        "columns[4][data]": "formulasyonAdi",
+        "columns[5][data]": "ruhsatGrubu",
+        "columns[6][data]": "verilisTarihi",
+        "columns[7][data]": "gecerlilikSuresi",
+        "columns[8][data]": "id",
+    }
+    for i in range(9):
+        params[f"columns[{i}][name]"] = ""
+        params[f"columns[{i}][searchable]"] = "true"
+        params[f"columns[{i}][orderable]"] = "true" if i < 8 else "false"
+        params[f"columns[{i}][search][value]"] = ""
+        params[f"columns[{i}][search][regex]"] = "false"
+    return params
 
 def load_portfolio():
     for pat in ["SYNGENTA_PORTFOLIO*.xlsx", "portfolio*.xlsx", "*.xlsx"]:
@@ -60,45 +122,41 @@ def load_portfolio():
 def fetch_bku(session):
     print("BKU ana sayfa yukleniyor...")
     try:
-        session.get(
-            "https://bku.tarimorman.gov.tr/BKUGeciciTavsiyeAlanlar/GeciciTavsiyeIndeks",
-            timeout=120
-        )
+        request_with_retries(session, "GET", BKU_INDEX)
         print(f"  Cookies: {list(session.cookies.keys())}")
     except Exception as e:
         print(f"  Ana sayfa hatasi (devam): {e}")
 
-    url = "https://bku.tarimorman.gov.tr/BKUGeciciTavsiyeAlanlar/DataTableGetir"
-    params = {
-        "draw": "1", "start": "0", "length": "2000",
-        "search[value]": "", "search[regex]": "false", "param1": "[]",
-        "order[0][column]": "6", "order[0][dir]": "desc",
-        "columns[0][data]": "bitkiAdi", "columns[1][data]": "zararliAdi",
-        "columns[2][data]": "durumu", "columns[3][data]": "aktifMaddeAdi",
-        "columns[4][data]": "formulasyonAdi", "columns[5][data]": "ruhsatGrubu",
-        "columns[6][data]": "verilisTarihi", "columns[7][data]": "gecerlilikSuresi",
-        "columns[8][data]": "id",
-    }
-    for i in range(9):
-        params[f"columns[{i}][name]"] = ""
-        params[f"columns[{i}][searchable]"] = "true"
-        params[f"columns[{i}][orderable]"] = "true" if i < 8 else "false"
-        params[f"columns[{i}][search][value]"] = ""
-        params[f"columns[{i}][search][regex]"] = "false"
+    print(f"BKU API cagriliyor (sayfa basina {PAGE_SIZE})...")
+    all_records = []
+    draw = 1
+    start = 0
+    total = None
 
-    print("BKU API cagriliyor...")
-    resp = session.get(url, params=params, timeout=120)
-    print(f"  Status: {resp.status_code} | Boyut: {len(resp.text)}")
+    while True:
+        params = _datatable_params(draw, start, PAGE_SIZE)
+        resp = request_with_retries(session, "GET", BKU_API, params=params)
+        print(f"  start={start} | Status: {resp.status_code} | Boyut: {len(resp.text)}")
 
-    try:
-        data = resp.json()
-    except:
-        print(f"JSON hatasi! Ilk 300 kar: {resp.text[:300]}")
-        sys.exit(1)
+        try:
+            data = resp.json()
+        except Exception:
+            print(f"JSON hatasi! Ilk 300 kar: {resp.text[:300]}")
+            raise
 
-    records = data.get("data", [])
-    print(f"  Toplam: {data.get('recordsTotal', 0)} | Cekilen: {len(records)}")
-    return records
+        batch = data.get("data", []) or []
+        if total is None:
+            total = int(data.get("recordsTotal") or data.get("recordsFiltered") or 0)
+        all_records.extend(batch)
+
+        if not batch or (total and start + len(batch) >= total):
+            break
+        start += PAGE_SIZE
+        draw += 1
+        time.sleep(0.75)
+
+    print(f"  Toplam: {total} | Cekilen: {len(all_records)}")
+    return all_records
 
 def get_form_short(form_long):
     if not form_long:
@@ -234,9 +292,13 @@ def scrape_details(matched, session):
             continue
         print(f"  [{i+1}/{len(matched)}] {r.get('bitkiAdi','')} - {r.get('syngenta_urun','')}")
         try:
-            resp = session.get(
+            resp = request_with_retries(
+                session,
+                "GET",
                 f"https://bku.tarimorman.gov.tr/BKUGeciciTavsiyeAlanlar/Details/{rid}",
-                timeout=60
+                max_attempts=3,
+                pause=(5, 15, 30),
+                timeout=(20, 90),
             )
             details = scrape_detail_page(resp.text, debug=debug_first)
             r.update(details)
@@ -373,29 +435,56 @@ def save_recurring(recurring):
     print(f"  recurring.js: {len(recurring)} kombinasyon")
 
 
-if __name__ == "__main__":
-    print("=" * 50)
-    print("BKU - Syngenta Eslestirme v5")
-    print("=" * 50)
+def run_pipeline():
     lookup = load_portfolio()
     if not lookup:
         sys.exit(1)
     session = create_session()
     recs = fetch_bku(session)
-    
-    # 1. Aktif tavsiyeler (mevcut akis)
+
     m = match_records(recs, lookup)
     print("\nDetaylar cekiliyor...")
     m = scrape_details(m, session)
     print("\nKaydediliyor...")
     save(m)
-    
-    # 2. Tekrarlayan tavsiye analizi (tum tarihce)
+
     print("\n" + "=" * 50)
     print("TEKRARLAYAN TAVSIYE ANALIZI")
     print("=" * 50)
     all_matched = match_all_records(recs, lookup)
     recurring = find_recurring(all_matched, min_count=2)
     save_recurring(recurring)
-    
+
     print(f"\nTAMAMLANDI: {len(m)} aktif eslesme + {len(recurring)} tekrarlayan")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="BKU gecici tavsiye — Syngenta eslestirme")
+    parser.add_argument(
+        "--fallback-on-error",
+        action="store_true",
+        help="BKU ulasilamazsa mevcut data.js varsa 0 ile cik (CI deploy kirilmasin)",
+    )
+    args = parser.parse_args()
+    fallback = args.fallback_on_error or os.environ.get("BKU_FALLBACK_ON_ERROR") == "1"
+
+    print("=" * 50)
+    print("BKU - Syngenta Eslestirme v5")
+    print("=" * 50)
+
+    try:
+        run_pipeline()
+    except Exception as e:
+        print(f"\nHATA: {e}", file=sys.stderr)
+        if fallback and os.path.isfile("data.js"):
+            print(
+                "BKU erisilemedi; repodaki mevcut data.js / recurring.js korunuyor (cikis 0).",
+                file=sys.stderr,
+            )
+            print(
+                "Not: GitHub ubuntu-latest bazen bku.tarimorman.gov.tr TLS zaman asimina dusuyor; "
+                "kalici cozum icin self-hosted runner (TR agi) kullanin.",
+                file=sys.stderr,
+            )
+            sys.exit(0)
+        sys.exit(1)
