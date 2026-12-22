@@ -6,18 +6,18 @@
 
 `bku_live_scraper.py` veriyi [BKU Geçici Tavsiye](https://bku.tarimorman.gov.tr/BKUGeciciTavsiyeAlanlar/GeciciTavsiyeIndeks) üzerinden çeker.
 
-**GitHub Actions (`ubuntu-latest`)** bazen `bku.tarimorman.gov.tr` adresine TLS / read timeout alır (bulut IP’leri). Workflow `BKU_FALLBACK_ON_ERROR=1` ile scrape başarısız olsa bile repodaki son `data.js` dosyasını koruyup **yeşil** biter; site eski veriyle kalır.
+`bku.tarimorman.gov.tr` adresine GitHub **`ubuntu-latest`** runner’larından güvenilir erişim yok (TLS timeout). Bu yüzden **bulut cron kapatıldı**; güncelleme yalnızca:
 
-Kalıcı güncelleme için scraper’ı **Türkiye’den veya kurum ağından** çalıştırın:
+1. **Self-hosted runner** (Türkiye / kurum ağı) + workflow **「BKU Geçici Tavsiye Güncelle」**  
+   - Kurulum: **Settings → Actions → Runners → New self-hosted runner**  
+   - Runner **online** iken her gün **08:00 (İstanbul)** otomatik çalışır veya **Actions → Run workflow**  
+2. **Lokal PC** (repo kökünde): `python bku_live_scraper.py` → `git add` / `commit` / `push`
 
-- GitHub **self-hosted runner** + workflow **「BKU Scrape (self-hosted TR)」** (önerilen; otomatik commit/push), veya
-- Lokal (repo kökünde): `python bku_live_scraper.py` → `git diff data.js` dolu olmalı → `git add` / `commit` / `push`
-
-Lokal commit öncesi: `git rev-parse --show-toplevel` ile repo kökünde olduğunuzdan emin olun. `working tree clean` ise GitHub’daki `data.js` ile içerik aynıdır; push edilecek yeni veri yoktur.
-
-Lokal test:
+Lokal veya runner sonrası kontrol: `head -3 data.js` bugünün tarihini göstermeli; `git diff` boşsa push edilecek yeni veri yoktur.
 
 ```bash
 pip install requests beautifulsoup4 pandas openpyxl
 python bku_live_scraper.py
 ```
+
+Self-hosted runner yokken zamanlanmış job **«No runners»** ile kırmızı olabilir — runner kurulana kadar güncellemeyi **lokal push** ile yapın.
