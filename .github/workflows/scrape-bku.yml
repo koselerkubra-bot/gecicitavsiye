@@ -11,6 +11,8 @@ permissions:
 jobs:
   scrape:
     runs-on: ubuntu-latest
+    env:
+      BKU_FALLBACK_ON_ERROR: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,7 +21,7 @@ jobs:
       - name: Bağımlılıkları yükle
         run: pip install requests beautifulsoup4 pandas openpyxl
       - name: BKU verisi çek
-        run: python bku_live_scraper.py
+        run: python bku_live_scraper.py --fallback-on-error
       - name: Dosyaları kontrol et
         run: |
           echo "=== Olusan dosyalar ==="
