@@ -1,9 +1,11 @@
-# Türkiye / kurum ağındaki self-hosted runner ile güncel BKU verisi + otomatik commit.
-# Kurulum: GitHub → Settings → Actions → Runners → New self-hosted runner
-# Sonra: Actions → "BKU Scrape (self-hosted TR)" → Run workflow
-name: BKU Scrape (self-hosted TR)
+# Tek resmi BKU güncelleme yolu: Türkiye / kurum ağındaki self-hosted runner.
+# Kurulum: Repo → Settings → Actions → Runners → New self-hosted runner
+# Runner kurulu ve online iken: günlük cron (08:00 TR) veya Actions → Run workflow
+name: BKU Geçici Tavsiye Güncelle
 
 on:
+  schedule:
+    - cron: "0 5 * * *" # 05:00 UTC = 08:00 Europe/Istanbul
   workflow_dispatch:
 
 permissions:
@@ -19,7 +21,7 @@ jobs:
           python-version: "3.11"
       - name: Bağımlılıklar
         run: pip install requests beautifulsoup4 pandas openpyxl
-      - name: BKU verisi çek (fallback yok — TR ağında tam çekim beklenir)
+      - name: BKU verisi çek
         run: python bku_live_scraper.py
       - name: Commit ve push
         run: |
